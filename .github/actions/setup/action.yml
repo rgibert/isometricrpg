@@ -1,0 +1,58 @@
+name: Set up build environment
+description: >-
+  Rust with caching, plus (for Android jobs) JDK 17, the Android SDK and NDK,
+  cargo-ndk and Gradle with caching.
+
+inputs:
+  android:
+    description: Also set up the Android toolchain.
+    default: "false"
+  targets:
+    description: Extra Rust targets to install, comma separated.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy, rustfmt
+        targets: ${{ inputs.android == 'true' && 'aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android' || inputs.targets }}
+
+    - name: Cache Rust builds
+      uses: Swatinem/rust-cache@v2
+      with:
+        # Separate caches for host, Android and Mac builds.
+        key: ${{ inputs.android == 'true' && 'android' || inputs.targets }}
+
+    - name: Install Linux audio headers
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libasound2-dev
+
+    - name: Set up JDK 17
+      if: inputs.android == 'true'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - name: Set up Android SDK
+      if: inputs.android == 'true'
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      with:
+        packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+    - name: Install cargo-ndk
+      if: inputs.android == 'true'
+      shell: bash
+      run: |
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+        command -v cargo-ndk >/dev/null || cargo install cargo-ndk --locked
+
+    - name: Set up Gradle
+      if: inputs.android == 'true'
+      uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4

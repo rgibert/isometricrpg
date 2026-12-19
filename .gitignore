@@ -1,0 +1,21 @@
+# Rust
+/target
+
+# Gradle / Android
+.gradle
+.kotlin
+/build
+/app/build
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+.idea
+*.iml
+.cxx
+captures/
+
+# macOS
+.DS_Store
+/dist
