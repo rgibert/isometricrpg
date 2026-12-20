@@ -748,7 +748,9 @@ impl World {
                 hits.push(i);
             }
         }
-        for i in hits {
+        // A killing blow removes the enemy and shifts every later one down,
+        // so work from the back to keep the remaining indices valid.
+        for i in hits.into_iter().rev() {
             self.damage_enemy(i, from);
         }
         // The sword knocks thorns out of the air.
@@ -1414,6 +1416,26 @@ mod tests {
         w.overworld.enemies[0].pos = w.player.pos;
         w.update(DT, &idle());
         assert_eq!(w.player.hp, START_HP - 2, "no damage while invulnerable");
+    }
+
+    #[test]
+    fn one_swing_can_kill_several_enemies() {
+        let mut w = World::new();
+        clear_enemies(&mut w);
+        let c = w.player.sword_point();
+        for _ in 0..5 {
+            let mut e = Enemy::new(EnemyKind::Slime, c);
+            e.hp = 1;
+            w.overworld.enemies.push(e);
+        }
+        // Only the second and last are caught by the blade.
+        for i in [0, 2, 3] {
+            w.overworld.enemies[i].pos = c + vec2(20.0, 0.0);
+        }
+        w.player.swing_id += 1;
+        w.sword_hits();
+        assert_eq!(w.overworld.enemies.len(), 3);
+        assert!(w.overworld.enemies.iter().all(|e| e.hp == 1));
     }
 
     #[test]
