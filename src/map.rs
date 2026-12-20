@@ -18,6 +18,8 @@ pub enum Tile {
     Floor,
     Wall,
     Torch,
+    /// A torch that has been put out.
+    TorchOut,
     Spikes,
     DoorLocked,
     DoorOpen,
@@ -39,6 +41,7 @@ impl Tile {
                 | Tile::Sign
                 | Tile::Wall
                 | Tile::Torch
+                | Tile::TorchOut
                 | Tile::DoorLocked
                 | Tile::Chest
                 | Tile::ChestOpen
@@ -50,7 +53,7 @@ impl Tile {
     pub fn blocks_flying(self) -> bool {
         matches!(
             self,
-            Tile::Tree | Tile::Cliff | Tile::Wall | Tile::Torch | Tile::DoorLocked
+            Tile::Tree | Tile::Cliff | Tile::Wall | Tile::Torch | Tile::TorchOut | Tile::DoorLocked
         )
     }
 
@@ -66,7 +69,9 @@ impl Tile {
                 | Tile::Entrance
                 | Tile::Wall
                 | Tile::Torch
+                | Tile::TorchOut
                 | Tile::DoorLocked
+                | Tile::DoorOpen
                 | Tile::Chest
                 | Tile::ChestOpen
         )

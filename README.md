@@ -6,8 +6,9 @@ river, find the keys in the Sunken Ruins and face the Warden of the Heart.
 
 Written in Rust with [macroquad](https://macroquad.rs). Everything you see and
 hear is generated in code at start-up: tiles, characters, the icon, sound
-effects and both music loops. Builds for **macOS** (universal app in a disk
-image) and **Android** (APK), plus desktop Linux for development.
+effects and both music loops; the look is described in [ART.md](ART.md).
+Builds for **macOS** (universal app in a disk image) and **Android** (APK),
+plus desktop Linux for development.
 
 ## Playing
 
@@ -149,6 +150,8 @@ Repository secrets, all optional:
 - Debug builds read `THORNVALE_WARP=dungeon`, `boss`, `entrance` or `victory`
   to start a new game somewhere else.
 - `THORNVALE_TOUCH=1` shows the touch controls on desktop.
+- `cargo run --example art_sheet -- art 3` redraws the character lineup
+  and the sprite sheets into `art/` (see [ART.md](ART.md)).
 - `cargo run --example export_icons` regenerates `art/icon-1024.png` and the
   Android launcher icons from `src/icon.rs`.
 
@@ -159,7 +162,11 @@ Repository secrets, all optional:
 | `src/game.rs` | Game rules: player, enemies, boss, items, dialogs |
 | `src/map.rs`, `src/levels.rs` | Tile maps and the two hand-made levels |
 | `src/iso.rs` | Isometric projection |
-| `src/render.rs` | Drawing, HUD and menus |
+| `src/render.rs` | 640×360 drawing, stepped palette lighting, HUD and menus |
+| `src/art/` | Every sprite and tile, drawn frame by frame at game size |
+| `src/palette.rs` | The ENDESGA 32 palette, material ramps and light levels |
+| `src/canvas.rs` | Paletted pixel canvas and the shared light direction |
+| `src/pixelize.rs` | Turns outside pictures into palette pixel art |
 | `src/input.rs` | Keyboard and touch controls |
 | `src/synth.rs` | Sound effect and music synthesis |
 | `src/telemetry.rs` | Sentry |

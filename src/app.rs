@@ -32,6 +32,16 @@ const ALL_SFX: [Sfx; 16] = [
 
 const MUSIC_VOLUME: f32 = 0.55;
 
+/// The game advances in steps no longer than this, however fast or slow the
+/// screen refreshes, so it plays at the same speed at 60 Hz and 120 Hz.
+const STEP: f32 = 1.0 / 240.0;
+
+/// Splits a frame's time into equal steps of at most [`STEP`].
+fn steps(dt: f32) -> (usize, f32) {
+    let n = (dt / STEP).ceil().max(1.0) as usize;
+    (n, dt / n as f32)
+}
+
 struct Audio {
     sfx: Vec<(Sfx, Sound)>,
     overworld: Option<Sound>,
@@ -396,8 +406,17 @@ pub async fn run(mut telemetry: Telemetry, mut settings: Settings) {
     }
     let span = startup
         .as_ref()
-        .map(|t| t.start_child("world.build", "levels"));
+        .map(|t| t.start_child("art.draw", "sprites, tiles and lighting"));
     let mut renderer = Renderer::new();
+    if let Some(err) = &renderer.lighting_error {
+        telemetry.error(err);
+    }
+    if let Some(s) = span {
+        s.finish();
+    }
+    let span = startup
+        .as_ref()
+        .map(|t| t.start_child("world.build", "levels"));
     let mut controls = Controls::new();
     let mut world = World::new();
     // The title screen drifts over the overworld.
@@ -647,7 +666,13 @@ pub async fn run(mut telemetry: Telemetry, mut settings: Settings) {
                             title_t = 0.0;
                         } else {
                             let before = world.level;
-                            world.update(dt, &f.game);
+                            let (n, step) = steps(dt);
+                            for i in 0..n {
+                                // A press counts once, in the first step.
+                                let mut input = f.game;
+                                input.action &= i == 0;
+                                world.update(step, &input);
+                            }
                             for s in world.events.drain(..) {
                                 audio.play(s, &settings);
                             }
@@ -755,22 +780,13 @@ pub async fn run(mut telemetry: Telemetry, mut settings: Settings) {
             }
         }
         renderer.draw_toast(&toast.message, toast.alpha());
-        renderer.present();
+        if controls.touch_seen && matches!(scene, Scene::Playing { .. }) {
+            renderer.draw_touch_controls(&controls, action_label, in_game);
+        }
         if show_fps {
-            draw_text(
-                format!("{} fps", get_fps()),
-                10.0,
-                screen_height() - 10.0,
-                24.0,
-                YELLOW,
-            );
+            renderer.draw_fps(get_fps());
         }
-        if controls.touch_seen {
-            let show_pause = matches!(scene, Scene::Playing { .. });
-            if show_pause {
-                renderer.draw_touch_controls(&controls, action_label, in_game);
-            }
-        }
+        renderer.present();
 
         if let Some(t) = trace.take() {
             let entities = world.stage().enemies.len() + world.particles.len();
@@ -807,5 +823,41 @@ fn debug_warp(world: &mut World) {
             .find(|e| e.kind == crate::game::EnemyKind::Boss)
     {
         world.player.pos = b.pos + vec2(3.0, 2.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_short_and_add_up() {
+        for dt in [1.0 / 60.0, 1.0 / 120.0, 1.0 / 144.0, 1.0 / 20.0] {
+            let (n, step) = steps(dt);
+            assert!(step <= STEP + 1e-6);
+            assert!((n as f32 * step - dt).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn sixty_and_one_twenty_hertz_play_alike() {
+        let run = |hz: f32| {
+            let mut w = World::new();
+            w.player.has_sword = true;
+            let input = crate::game::Input {
+                move_dir: vec2(1.0, 0.3),
+                action: false,
+            };
+            let frames = (3.0 * hz) as usize;
+            for _ in 0..frames {
+                let (n, step) = steps(1.0 / hz);
+                for _ in 0..n {
+                    w.update(step, &input);
+                }
+            }
+            w.player.pos
+        };
+        let (a, b) = (run(60.0), run(120.0));
+        assert!(a.distance(b) < 0.02, "{a} vs {b}");
     }
 }

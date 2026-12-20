@@ -33,16 +33,17 @@ pub struct Layout {
     pub pause_radius: f32,
 }
 
+/// Where the on-screen controls sit, in window pixels. They are laid out on
+/// the game's virtual screen, so they line up with the pixels drawn there.
 pub fn layout() -> Layout {
-    let (w, h) = (screen_width(), screen_height());
-    let s = w.min(h);
+    let (k, vw, vh) = crate::render::view();
     Layout {
-        stick_home: vec2(0.22 * s, h - 0.24 * s),
-        stick_radius: 0.13 * s,
-        action: vec2(w - 0.2 * s, h - 0.24 * s),
-        action_radius: 0.12 * s,
-        pause: vec2(w - 0.09 * s, 0.09 * s),
-        pause_radius: 0.06 * s,
+        stick_home: vec2(64.0, vh - 64.0) * k,
+        stick_radius: 34.0 * k,
+        action: vec2(vw - 60.0, vh - 64.0) * k,
+        action_radius: 28.0 * k,
+        pause: vec2(vw - 20.0, 20.0) * k,
+        pause_radius: 12.0 * k,
     }
 }
 
