@@ -11,6 +11,9 @@ const CW: i32 = 112;
 const CH: i32 = 96;
 const AX: f32 = 56.0;
 const AY: f32 = 88.0;
+/// People are drawn at three quarters of the measurements below, which keeps
+/// them in proportion with the 32-pixel ground tiles.
+pub const SIZE: u16 = 75;
 
 /// Idle and walk loops for the four facings.
 pub struct Walker {
@@ -86,7 +89,7 @@ impl Rig {
 
 /// Fills a shape, then shades it like a rounded cone across each row.
 fn robe(c: &mut Canvas, pts: &[Vec2], ramp: &[u8], bias: f32) {
-    let mut tmp = Canvas::new(c.w, c.h);
+    let mut tmp = c.blank_like();
     tmp.poly_fill(pts, 0);
     let l = crate::canvas::LIGHT.normalize();
     for y in 0..tmp.h {
@@ -112,8 +115,8 @@ fn robe(c: &mut Canvas, pts: &[Vec2], ramp: &[u8], bias: f32) {
 fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
     let (side, front) = facing_parts(facing);
     let r = Rig { side, front };
-    let mut c = Canvas::new(CW, CH);
-    let mut fx = Canvas::new(CW, CH);
+    let mut c = Canvas::sized(CW, CH, SIZE, (AX as i32, AY as i32));
+    let mut fx = c.blank_like();
     let near = r.near();
     let up = pose.bob - pose.breath;
     let lean = pose.lean;
@@ -242,13 +245,13 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
             ];
             robe(&mut c, &skirt, tunic, 0.1);
             for x in -9..=9 {
-                let p = r.p(x as f32 + lean * 0.5, -26.0 + up);
-                c.set(p.x as i32, p.y as i32, UMBER);
-                c.set(p.x as i32, p.y as i32 + 1, BROWN);
+                let (px, py) = c.px_at(r.p(x as f32 + lean * 0.5, -26.0 + up));
+                c.set(px, py, UMBER);
+                c.set(px, py + 1, BROWN);
             }
             if front {
-                let b = r.p(2.0 + lean * 0.5, -26.0 + up);
-                c.rect(b.x as i32 - 1, b.y as i32, 3, 2, AMBER);
+                let (bx, by) = c.px_at(r.p(2.0 + lean * 0.5, -26.0 + up));
+                c.rect(bx - 1, by, 3, 2, AMBER);
             }
         }
         Who::Knight => {
@@ -281,8 +284,8 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
             robe(&mut c, &body, ramp::ROBE, 0.15);
             // Hem and sash.
             for x in -12..=13 {
-                let p = r.p(x as f32, -2.0);
-                c.set(p.x as i32, p.y as i32, PLUM);
+                let (px, py) = c.px_at(r.p(x as f32, -2.0));
+                c.set(px, py, PLUM);
             }
             c.blob(
                 r.p(lean, -25.0 + up),
@@ -304,11 +307,12 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
 
     // Neck and head.
     let head = r.p(0.5 + lean, -50.0 + up);
+    let (nx, ny) = c.px_at(head + vec2(-2.0, 7.0));
     c.rect(
-        (head.x - 2.0) as i32,
-        (head.y + 7.0) as i32,
-        4,
+        nx,
+        ny,
         3,
+        2,
         if who == Who::Knight { DUSK } else { SKIN_MID },
     );
     let face_x = 2.5;
@@ -318,7 +322,7 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
             return;
         }
         for ex in [0.0, 5.0] {
-            let e = r.p(ex + lean, -49.0 + up);
+            let e = c.at(r.p(ex + lean, -49.0 + up));
             let (x, y) = (e.x.round() as i32, e.y.round() as i32);
             if pose.blink || pose.squint {
                 c.hline(x, x + 1, y + 1, UMBER);
@@ -349,12 +353,8 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
                     false,
                 );
                 eyes(&mut c);
-                let m = r.p(3.5 + lean, -44.5 + up);
-                c.set(
-                    m.x as i32,
-                    m.y as i32,
-                    if pose.squint { UMBER } else { BROWN },
-                );
+                let (mx, my) = c.px_at(r.p(3.5 + lean, -44.5 + up));
+                c.set(mx, my, if pose.squint { UMBER } else { BROWN });
             } else {
                 c.blob(r.p(lean, -46.0 + up), vec2(6.5, 3.5), hair, -0.2, false);
             }
@@ -395,11 +395,11 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
             if front {
                 // Visor slit and breathing holes.
                 for dx in -2..=6 {
-                    let v = r.p(dx as f32 + lean, -50.0 + up);
-                    c.set(v.x as i32, v.y as i32, INK);
+                    let (vx, vy) = c.px_at(r.p(dx as f32 + lean, -50.0 + up));
+                    c.set(vx, vy, INK);
                 }
-                let v = r.p(2.0 + lean, -49.0 + up);
-                c.rect(v.x as i32, v.y as i32, 1, 4, INK);
+                let (vx, vy) = c.px_at(r.p(2.0 + lean, -49.0 + up));
+                c.rect(vx, vy, 1, 3, INK);
             } else {
                 let v = r.p(lean, -56.0 + up);
                 c.limb(v, r.p(lean, -44.0 + up), 1.0, &[DUSK, SLATE], 0.0, false);
@@ -443,8 +443,8 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
                     0.3,
                     false,
                 );
-                let n = r.p(3.5 + lean, -46.5 + up);
-                c.set(n.x as i32, n.y as i32, SKIN_MID);
+                let (nx, ny) = c.px_at(r.p(3.5 + lean, -46.5 + up));
+                c.set(nx, ny, SKIN_MID);
             } else {
                 c.blob(
                     r.p(lean, -45.0 + up),
@@ -587,15 +587,11 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
         } else {
             r.p(near * 13.0, 0.0).x
         };
-        let orb = vec2(x, AY - 73.0 + up);
+        let (ox, oy) = fx.px_at(vec2(x, AY - 73.0 + up));
         let k = pose.wave.round() as i32;
         if k >= 1 {
-            fx.set(orb.x as i32 - 1, orb.y as i32 - 2, WHITE);
-            fx.set(
-                orb.x as i32 + 3,
-                orb.y as i32 - 5,
-                if k == 2 { WHITE } else { CYAN },
-            );
+            fx.set(ox - 1, oy - 2, WHITE);
+            fx.set(ox + 2, oy - 4, if k == 2 { WHITE } else { CYAN });
         }
     }
     (c, fx)
@@ -604,11 +600,12 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
 /// The sweep of the blade: hard bands, brightest at the leading edge.
 fn slash(fx: &mut Canvas, r: &Rig, from: f32, to: f32, front: bool) {
     let off = if front { 0.0 } else { -0.5 };
-    let centre = r.p(1.0, -36.0);
+    let centre = fx.at(r.p(1.0, -36.0));
+    let k = fx.len(100.0) / 100.0;
     for y in 0..fx.h {
         for x in 0..fx.w {
             let d = vec2(x as f32 + 0.5, y as f32 + 0.5) - centre;
-            let dist = d.length();
+            let dist = d.length() / k;
             if !(17.0..=29.0).contains(&dist) {
                 continue;
             }

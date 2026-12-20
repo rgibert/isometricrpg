@@ -25,6 +25,12 @@ pub struct Canvas {
     pub w: i32,
     pub h: i32,
     pub px: Vec<u8>,
+    /// Drawing size in percent around `pivot`. The shape tools (lines,
+    /// blobs, limbs, polygons) place and size what they draw by it, so one
+    /// set of measurements can be drawn smaller; each frame is still drawn
+    /// afresh, and outlines and pixel details stay one pixel.
+    pub size: u16,
+    pub pivot: (i32, i32),
 }
 
 fn light() -> Vec3 {
@@ -48,7 +54,46 @@ impl Canvas {
             w,
             h,
             px: vec![0; (w * h) as usize],
+            size: 100,
+            pivot: (0, 0),
         }
+    }
+
+    /// A blank canvas whose shapes are drawn at `size` percent around
+    /// `pivot` (the character's feet).
+    pub fn sized(w: i32, h: i32, size: u16, pivot: (i32, i32)) -> Canvas {
+        Canvas {
+            size,
+            pivot,
+            ..Canvas::new(w, h)
+        }
+    }
+
+    /// A blank canvas drawn at the same size as this one.
+    pub fn blank_like(&self) -> Canvas {
+        Canvas::sized(self.w, self.h, self.size, self.pivot)
+    }
+
+    fn k(&self) -> f32 {
+        self.size as f32 / 100.0
+    }
+
+    /// Where a point in the drawing's own measurements lands on the canvas.
+    pub fn at(&self, v: Vec2) -> Vec2 {
+        let p = vec2(self.pivot.0 as f32, self.pivot.1 as f32);
+        p + (v - p) * self.k()
+    }
+
+    /// [`Canvas::at`], rounded down to a pixel.
+    pub fn px_at(&self, v: Vec2) -> (i32, i32) {
+        let v = self.at(v);
+        (v.x.floor() as i32, v.y.floor() as i32)
+    }
+
+    /// A length in the drawing's own measurements, on the canvas; never
+    /// thinner than a pixel.
+    pub fn len(&self, r: f32) -> f32 {
+        (r * self.k()).max(1.0)
     }
 
     pub fn get(&self, x: i32, y: i32) -> Option<u8> {
@@ -95,6 +140,7 @@ impl Canvas {
 
     /// A one-pixel line.
     pub fn line(&mut self, a: Vec2, b: Vec2, c: u8) {
+        let (a, b) = (self.at(a), self.at(b));
         let (mut x0, mut y0) = (a.x.round() as i32, a.y.round() as i32);
         let (x1, y1) = (b.x.round() as i32, b.y.round() as i32);
         let dx = (x1 - x0).abs();
@@ -124,6 +170,7 @@ impl Canvas {
     /// what it overlaps.
     pub fn blob(&mut self, c: Vec2, r: Vec2, ramp: &[u8], bias: f32, rim: bool) {
         let l = light();
+        let (c, r) = (self.at(c), vec2(self.len(r.x), self.len(r.y)));
         let (x0, x1) = ((c.x - r.x).floor() as i32, (c.x + r.x).ceil() as i32);
         let (y0, y1) = ((c.y - r.y).floor() as i32, (c.y + r.y).ceil() as i32);
         for y in y0..=y1 {
@@ -155,6 +202,7 @@ impl Canvas {
     /// A limb or rod: a capsule from `a` to `b`, shaded like a cylinder.
     pub fn limb(&mut self, a: Vec2, b: Vec2, r: f32, ramp: &[u8], bias: f32, rim: bool) {
         let l = light();
+        let (a, b, r) = (self.at(a), self.at(b), self.len(r));
         let lo = a.min(b) - Vec2::splat(r + 1.0);
         let hi = a.max(b) + Vec2::splat(r + 1.0);
         let ab = b - a;
@@ -191,6 +239,7 @@ impl Canvas {
         if pts.len() < 3 {
             return;
         }
+        let pts: Vec<Vec2> = pts.iter().map(|&p| self.at(p)).collect();
         let y0 = pts.iter().map(|p| p.y).fold(f32::MAX, f32::min).floor() as i32;
         let y1 = pts.iter().map(|p| p.y).fold(f32::MIN, f32::max).ceil() as i32;
         for y in y0..=y1 {

@@ -1,5 +1,6 @@
 //! Slimes, bats and the Warden of the Heart.
 
+use super::humans::SIZE;
 use super::{Anim, Builder, Id};
 use crate::canvas::Canvas;
 use crate::palette::{ramp, *};
@@ -40,12 +41,14 @@ fn side_of(f: usize) -> f32 {
 // ------------------------------------------------------------------ slime
 
 fn slime_frame(side: f32, rx: f32, ry: f32, eyes_open: bool) -> Canvas {
-    let mut c = Canvas::new(48, 44);
+    let mut c = Canvas::sized(48, 44, SIZE, (24, 40));
     let (ax, ay) = (24.0, 40.0);
     let centre = vec2(ax, ay - ry);
     c.blob(centre, vec2(rx, ry), ramp::SLIME, 0.15, false);
     // Flat bottom where it sits.
-    for x in (ax - rx + 2.0) as i32..(ax + rx - 1.0) as i32 {
+    let (x0, _) = c.px_at(vec2(ax - rx + 2.0, ay));
+    let (x1, _) = c.px_at(vec2(ax + rx - 1.0, ay));
+    for x in x0..x1 {
         c.set(x, ay as i32 - 1, PLUM);
     }
     // A darker core and a glossy highlight.
@@ -56,18 +59,17 @@ fn slime_frame(side: f32, rx: f32, ry: f32, eyes_open: bool) -> Canvas {
         0.0,
         false,
     );
-    let hl = centre + vec2(-rx * 0.45, -ry * 0.5);
-    c.rect(hl.x as i32, hl.y as i32, 3, 2, WHITE);
-    c.set(hl.x as i32 + 4, hl.y as i32 + 1, CREAM);
+    let (hx, hy) = c.px_at(centre + vec2(-rx * 0.45, -ry * 0.5));
+    c.rect(hx, hy, 2, 2, WHITE);
+    c.set(hx + 3, hy + 1, CREAM);
     // Eyes, looking the way it faces.
     for ex in [-1.0, 4.5] {
-        let e = centre + vec2(side * (ex + 1.5), -1.0);
-        let (x, y) = (e.x as i32, e.y as i32);
+        let (x, y) = c.px_at(centre + vec2(side * (ex + 1.5), -1.0));
         if eyes_open {
-            c.rect(x, y, 2, 4, INK);
+            c.rect(x, y, 2, 3, INK);
             c.set(x, y, NIGHT);
         } else {
-            c.hline(x, x + 1, y + 2, INK);
+            c.hline(x, x + 1, y + 1, INK);
         }
     }
     c.finish();
@@ -100,7 +102,7 @@ pub fn slime(b: &mut Builder) -> SlimeArt {
 // ------------------------------------------------------------------ bat
 
 fn bat_frame(side: f32, tip_y: f32) -> Canvas {
-    let mut c = Canvas::new(64, 44);
+    let mut c = Canvas::sized(64, 44, SIZE, (32, 26));
     let (cx, cy) = (32.0, 22.0);
     for s in [-1.0f32, 1.0] {
         let fold = (tip_y - cy) * 0.5;
@@ -128,11 +130,11 @@ fn bat_frame(side: f32, tip_y: f32) -> Canvas {
         ];
         c.poly(&ear, ramp::BAT, vec3(-0.4, -0.4, 1.0), 0.1);
     }
-    let e = vec2(cx + side * 1.5, cy - 1.0);
-    c.set(e.x as i32 - 2, e.y as i32, RED);
-    c.set(e.x as i32 + 1, e.y as i32, RED);
-    c.set(e.x as i32 - 1, e.y as i32 + 3, CREAM);
-    c.set(e.x as i32 + 1, e.y as i32 + 3, CREAM);
+    let (ex, ey) = c.px_at(vec2(cx + side * 1.5, cy - 1.0));
+    c.set(ex - 2, ey, RED);
+    c.set(ex + 1, ey, RED);
+    c.set(ex - 1, ey + 2, CREAM);
+    c.set(ex + 1, ey + 2, CREAM);
     c.finish();
     c
 }
@@ -176,8 +178,8 @@ const BARK: &[u8] = &[INK, UMBER, BROWN, CLAY, TAN];
 const MOSS: &[u8] = ramp::FOLIAGE;
 
 fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
-    let mut c = Canvas::new(BW, BH);
-    let mut glow = Canvas::new(BW, BH);
+    let mut c = Canvas::sized(BW, BH, SIZE, (BAX as i32, BAY as i32));
+    let mut glow = c.blank_like();
     let at = |x: f32, y: f32| vec2(BAX + (x + p.shake) * side, BAY + y);
     let cr = p.crouch;
     let lean = p.lean;
@@ -216,7 +218,8 @@ fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
             let base = at(lean - 6.0 + a.cos() * 26.0, -70.0 + cr + a.sin() * 28.0);
             let tip = base + vec2(a.cos() * side, a.sin()) * (14.0 + (k % 2) as f32 * 6.0);
             c.limb(base, tip, 2.5, &[DEEP, PINE, GREEN], 0.0, false);
-            c.set(tip.x as i32, tip.y as i32, CREAM);
+            let (tx, ty) = c.px_at(tip);
+            c.set(tx, ty, CREAM);
         }
     }
 
@@ -271,7 +274,7 @@ fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
         vec2(6.0, 8.0)
     };
     c.blob(core, core_r + vec2(3.0, 3.0), &[INK, UMBER], 0.0, false);
-    let mut core_c = Canvas::new(BW, BH);
+    let mut core_c = c.blank_like();
     core_c.blob(
         core,
         core_r,
@@ -302,7 +305,8 @@ fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
     // Jaw line.
     for k in 0..9 {
         let m = head + vec2(side * (2.0 + k as f32 * 1.4), 5.0 + (k % 2) as f32);
-        c.set(m.x as i32, m.y as i32, INK);
+        let (mx, my) = c.px_at(m);
+        c.set(mx, my, INK);
     }
     let eye_col: &[u8] = if p.awake {
         &[FLAME, AMBER, YELLOW]
@@ -310,13 +314,13 @@ fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
         &[UMBER, BROWN]
     };
     for dx in [4.0, 11.0] {
-        let e = head + vec2(side * dx, -2.0);
-        c.rect(e.x as i32 - 1, e.y as i32, 4, 2, INK);
+        let (ex, ey) = c.px_at(head + vec2(side * dx, -2.0));
+        c.rect(ex - 1, ey, 4, 2, INK);
         if p.awake {
-            glow.rect(e.x as i32 - 1, e.y as i32, 3, 2, eye_col[1]);
-            glow.set(e.x as i32, e.y as i32, eye_col[2]);
+            glow.rect(ex - 1, ey, 3, 2, eye_col[1]);
+            glow.set(ex, ey, eye_col[2]);
         } else {
-            c.hline(e.x as i32 - 1, e.x as i32 + 1, e.y as i32 + 1, eye_col[0]);
+            c.hline(ex - 1, ex + 1, ey + 1, eye_col[0]);
         }
     }
 
@@ -346,8 +350,7 @@ fn boss_frame(side: f32, p: &BossPose) -> (Canvas, Canvas) {
     if let Some(t) = p.stars {
         for k in 0..3 {
             let a = t + k as f32 * TAU / 3.0;
-            let s = head + vec2(a.cos() * 18.0, -20.0 + a.sin() * 6.0);
-            let (x, y) = (s.x as i32, s.y as i32);
+            let (x, y) = glow.px_at(head + vec2(a.cos() * 18.0, -20.0 + a.sin() * 6.0));
             for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
                 glow.set(
                     x + dx,

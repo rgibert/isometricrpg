@@ -428,7 +428,7 @@ impl Renderer {
     }
 
     fn cam_target(p: Vec2) -> Vec2 {
-        iso::to_screen(p) - vec2(0.0, 24.0)
+        iso::to_screen(p) - vec2(0.0, 18.0)
     }
 
     /// A world position on the world layer, in whole pixels.
@@ -720,7 +720,7 @@ impl Renderer {
         gl_use_material(&l.add);
         if map.kind == MapKind::Dungeon && !matches!(w.mode, Mode::GameOver { .. }) {
             // The hero carries a faint glow, enough to find the way.
-            let at = self.sp(w.player.pos) - vec2(0.0, 24.0);
+            let at = self.sp(w.player.pos) - vec2(0.0, 18.0);
             for r in [96.0, 52.0] {
                 Self::ellipse(at, r, r * 0.7, Color::new(STEP, 0.0, 0.0, 1.0));
             }
@@ -871,8 +871,8 @@ impl Renderer {
 
     fn draw_player(&mut self, p: &Player, w: &World) -> Option<(Id, Vec2, Rect)> {
         let at = self.sp(p.pos);
-        self.shadows.push((at + vec2(3.0, 2.0), 11.0, 4.0));
-        self.shadows.push((at + vec2(3.0, 2.0), 7.0, 2.0));
+        self.shadows.push((at + vec2(2.0, 2.0), 9.0, 3.0));
+        self.shadows.push((at + vec2(2.0, 2.0), 5.0, 2.0));
         let f = facing_index(p.facing);
         let hero = &self.art.hero;
         let set = if p.has_sword {
@@ -906,7 +906,7 @@ impl Renderer {
 
     fn draw_sage(&mut self, pos: Vec2, w: &World) {
         let at = self.sp(pos);
-        self.shadows.push((at + vec2(3.0, 2.0), 13.0, 4.0));
+        self.shadows.push((at + vec2(2.0, 2.0), 10.0, 3.0));
         let dx = iso::to_screen(w.player.pos - pos).x;
         let id = self.art.sage[side_index(dx)].at(self.time);
         self.spr(id, at, false);
@@ -921,7 +921,7 @@ impl Renderer {
         match e.kind {
             EnemyKind::Slime => {
                 self.shadows
-                    .push((at + vec2(2.0, 2.0), 12.0 - e.z * 10.0, 4.0));
+                    .push((at + vec2(2.0, 2.0), 9.0 - e.z * 8.0, 3.0));
                 let side = side_index(iso::to_screen(e.vel).x);
                 let id = if e.z > 0.03 {
                     a.slime.air[side]
@@ -933,12 +933,12 @@ impl Renderer {
                 self.spr(id, at - lift, flash);
             }
             EnemyKind::Bat => {
-                self.shadows.push((at + vec2(2.0, 2.0), 8.0, 3.0));
+                self.shadows.push((at + vec2(2.0, 2.0), 6.0, 2.0));
                 let id = a.bat.fly[side_index(to_player.x)].at(e.anim);
                 self.spr(id, at - lift, flash);
             }
             EnemyKind::Knight => {
-                self.shadows.push((at + vec2(3.0, 2.0), 12.0, 4.0));
+                self.shadows.push((at + vec2(2.0, 2.0), 9.0, 3.0));
                 let chasing = e.pos.distance(w.player.pos) < 7.0;
                 let dir = if chasing { w.player.pos - e.pos } else { e.vel };
                 let moving = chasing || e.vel.length() > 0.1;
@@ -955,7 +955,7 @@ impl Renderer {
                 self.spr(id, at, flash);
             }
             EnemyKind::Boss => {
-                self.shadows.push((at + vec2(8.0, 4.0), 44.0, 13.0));
+                self.shadows.push((at + vec2(6.0, 3.0), 33.0, 10.0));
                 let dir = if e.phase == BossPhase::Charge || e.phase == BossPhase::WindUp {
                     iso::to_screen(e.charge_dir).x
                 } else {
@@ -981,7 +981,7 @@ impl Renderer {
                 }
                 if e.phase != BossPhase::Idle {
                     self.lights.push(Light {
-                        at: at - vec2(0.0, 70.0),
+                        at: at - vec2(0.0, 52.0),
                         radii: &[60.0, 30.0],
                         warm: 2,
                     });
@@ -1069,7 +1069,7 @@ impl Renderer {
         }
 
         if let Some(hint) = w.interaction_hint().filter(|_| show_prompts) {
-            let ps = self.sp(w.player.pos) - self.frac - vec2(1.0, 1.0) - vec2(0.0, 76.0);
+            let ps = self.sp(w.player.pos) - self.frac - vec2(1.0, 1.0) - vec2(0.0, 60.0);
             let tw = text_width(hint, 1.0);
             let bx = (ps.x - tw / 2.0 - 4.0).round();
             rect(bx - 1.0, ps.y - 10.0, tw + 10.0, 13.0, CREAM);

@@ -2,7 +2,7 @@
 //!
 //! Sprites are made for a 640×360 screen: ground tiles are 32×32 (a 32×16
 //! diamond with 16 pixels of earth below), a map cell is two by two of
-//! them, and the hero stands about 64 pixels tall. Animations are lists of
+//! them, and the hero stands about 48 pixels tall. Animations are lists of
 //! separately drawn frames with their own hold times.
 
 mod creatures;
@@ -326,11 +326,11 @@ mod tests {
     }
 
     #[test]
-    fn hero_is_about_64_pixels_tall() {
+    fn hero_is_about_48_pixels_tall() {
         let art = Art::build();
         for f in 0..4 {
             let h = art.frame(art.hero.armed.idle[f].first()).h;
-            assert!((60..=70).contains(&h), "facing {f}: {h}");
+            assert!((44..=52).contains(&h), "facing {f}: {h}");
         }
     }
 

@@ -21,7 +21,9 @@ light direction is `canvas::LIGHT`, shared by every sprite and tile.
   to fill the display. Extra room shows more of the world; nothing is ever
   stretched or scaled by a fraction.
 - Ground tiles are **32×32** (a 32×16 diamond over a 16-pixel earth face); a
-  map cell is 2×2 of them. The hero is about **64 pixels** tall.
+  map cell is 2×2 of them. The hero is about **48 pixels** tall: people and
+  creatures are drawn at 75% of their measurements (`humans::SIZE`), each
+  frame still drawn fresh, with outlines and eyes kept one or two pixels.
 - All text uses the one built-in pixel font, drawn at whole-number sizes.
   Pictures never contain text.
 - The camera eases after the hero but the hero always lands on whole pixels;
