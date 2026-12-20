@@ -19,3 +19,8 @@ captures/
 # macOS
 .DS_Store
 /dist
+
+# Regenerable art sheets
+/art/atlas.png
+/art/frames-*.png
+/art/torch-*.png

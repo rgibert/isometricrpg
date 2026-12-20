@@ -5,7 +5,6 @@
 use crate::iso;
 use crate::levels;
 use crate::map::{Map, MapKind, SpawnKind, Tile, Treasure, tile_at, tile_center};
-use macroquad::color::Color;
 use macroquad::math::{Vec2, vec2};
 
 pub const PLAYER_RADIUS: f32 = 0.28;
@@ -17,7 +16,7 @@ const SWORD_REACH: f32 = 0.8;
 const SWORD_RADIUS: f32 = 0.75;
 /// Tiles per second a pickup slides when pushed out of an unreachable spot.
 const PICKUP_NUDGE_SPEED: f32 = 4.0;
-const HURT_TIME: f32 = 1.0;
+pub const HURT_TIME: f32 = 1.0;
 const INTERACT_REACH: f32 = 0.85;
 
 /// Sounds the game asks the app to play.
@@ -231,6 +230,20 @@ pub struct Projectile {
     pub life: f32,
 }
 
+/// What a particle is a bit of; the renderer picks its colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bit {
+    Blood,
+    Wood,
+    Leaf,
+    Spark,
+    Slime,
+    Bat,
+    Metal,
+    Ember,
+    Stone,
+}
+
 #[derive(Clone, Debug)]
 pub struct Particle {
     pub pos: Vec2,
@@ -239,8 +252,9 @@ pub struct Particle {
     pub vz: f32,
     pub life: f32,
     pub max_life: f32,
-    pub color: Color,
-    pub size: f32,
+    pub bit: Bit,
+    /// Side of the square, in whole pixels.
+    pub size: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -536,7 +550,7 @@ impl World {
             self.player.hp = 0;
             self.deaths += 1;
             self.events.push(Sfx::Hurt);
-            self.burst(self.player.pos, Color::new(0.9, 0.2, 0.2, 1.0), 24, 4.0);
+            self.burst(self.player.pos, Bit::Blood, 24, 4.0);
             self.mode = Mode::GameOver { t: 0.0 };
         }
     }
@@ -608,6 +622,8 @@ impl World {
             Tile::Sign => Some("Read"),
             Tile::Chest => Some("Open"),
             Tile::DoorLocked => Some("Unlock"),
+            Tile::Torch => Some("Snuff"),
+            Tile::TorchOut => Some("Light"),
             _ => None,
         }
     }
@@ -691,18 +707,21 @@ impl World {
                 self.say(&["It's empty."], DialogEnd::None);
                 true
             }
+            Tile::Torch | Tile::TorchOut => {
+                let lit = tile == Tile::TorchOut;
+                let to = if lit { Tile::Torch } else { Tile::TorchOut };
+                self.stage_mut().map.set(tx, ty, to);
+                self.events.push(if lit { Sfx::Item } else { Sfx::Cut });
+                self.burst(tile_center(tx, ty), Bit::Ember, 6, 1.5);
+                true
+            }
             Tile::DoorLocked => {
                 if self.player.keys > 0 {
                     self.player.keys -= 1;
                     self.stage_mut().map.set(tx, ty, Tile::DoorOpen);
                     self.checkpoint = true;
                     self.events.push(Sfx::Door);
-                    self.burst(
-                        tile_center(tx, ty),
-                        Color::new(0.6, 0.45, 0.25, 1.0),
-                        12,
-                        2.5,
-                    );
+                    self.burst(tile_center(tx, ty), Bit::Wood, 12, 2.5);
                 } else {
                     self.events.push(Sfx::Locked);
                     self.say(
@@ -733,7 +752,7 @@ impl World {
             self.stage_mut().map.set(x, y, Tile::Grass);
             self.events.push(Sfx::Cut);
             let at = tile_center(x, y);
-            self.burst(at, Color::new(0.3, 0.7, 0.25, 1.0), 10, 2.5);
+            self.burst(at, Bit::Leaf, 10, 2.5);
             self.maybe_drop(at, 0.4);
         }
     }
@@ -780,21 +799,21 @@ impl World {
             let pos = e.pos;
             self.events.push(Sfx::Locked);
             self.player.knock = (self.player.pos - pos).normalize_or_zero() * 6.0;
-            self.burst(
-                self.player.sword_point(),
-                Color::new(1.0, 0.9, 0.5, 1.0),
-                4,
-                1.5,
-            );
+            self.burst(self.player.sword_point(), Bit::Spark, 4, 1.5);
             return;
         }
+        let was_calm = e.kind == EnemyKind::Boss && e.hp > EnemyKind::Boss.max_hp() / 2;
         e.hp -= dmg;
         e.hurt_t = 0.3;
+        let enraged_now = was_calm && e.hp <= EnemyKind::Boss.max_hp() / 2 && e.hp > 0;
         let away = (e.pos - from).normalize_or_zero();
         e.knock = away * e.kind.knockback();
         let (kind, pos, dead) = (e.kind, e.pos, e.hp <= 0);
+        if enraged_now {
+            self.snuff_torches(pos, 10.0);
+        }
         self.events.push(Sfx::Hit);
-        self.burst(pos, Color::new(1.0, 1.0, 0.85, 1.0), 5, 2.0);
+        self.burst(pos, Bit::Spark, 5, 2.0);
         if dead {
             self.kill_enemy(i, kind, pos);
         }
@@ -804,10 +823,10 @@ impl World {
         self.stage_mut().enemies.remove(i);
         self.events.push(Sfx::EnemyDie);
         let color = match kind {
-            EnemyKind::Slime => Color::new(0.4, 0.85, 0.5, 1.0),
-            EnemyKind::Bat => Color::new(0.55, 0.35, 0.7, 1.0),
-            EnemyKind::Knight => Color::new(0.75, 0.75, 0.8, 1.0),
-            EnemyKind::Boss => Color::new(0.85, 0.2, 0.3, 1.0),
+            EnemyKind::Slime => Bit::Slime,
+            EnemyKind::Bat => Bit::Bat,
+            EnemyKind::Knight => Bit::Metal,
+            EnemyKind::Boss => Bit::Ember,
         };
         if kind == EnemyKind::Boss {
             self.burst(pos, color, 60, 6.0);
@@ -821,6 +840,28 @@ impl World {
         } else {
             self.burst(pos, color, 14, 3.0);
             self.maybe_drop(pos, 0.55);
+        }
+    }
+
+    /// The warden's fury blows out the torches around it: the room goes
+    /// dark until the hero lights them again.
+    fn snuff_torches(&mut self, at: Vec2, reach: f32) {
+        let map = &mut self.stage_mut().map;
+        let mut out = Vec::new();
+        for y in 0..map.h {
+            for x in 0..map.w {
+                if map.get(x, y) == Tile::Torch && tile_center(x, y).distance(at) < reach {
+                    map.set(x, y, Tile::TorchOut);
+                    out.push(tile_center(x, y));
+                }
+            }
+        }
+        if !out.is_empty() {
+            self.events.push(Sfx::BossRoar);
+            self.shake = 0.5;
+            for p in out {
+                self.burst(p, Bit::Ember, 5, 1.5);
+            }
         }
     }
 
@@ -927,7 +968,7 @@ impl World {
                 e.timer = 1.6;
                 self.shake = 0.4;
                 self.events.push(Sfx::Door);
-                self.burst(e.pos, Color::new(0.6, 0.55, 0.5, 1.0), 16, 3.0);
+                self.burst(e.pos, Bit::Stone, 16, 3.0);
             }
             if e.kind == EnemyKind::Slime && blocked {
                 e.vel = -e.vel;
@@ -1179,13 +1220,13 @@ impl World {
         self.mode = Mode::Playing;
     }
 
-    fn burst(&mut self, pos: Vec2, color: Color, n: usize, speed: f32) {
+    fn burst(&mut self, pos: Vec2, bit: Bit, n: usize, speed: f32) {
         for _ in 0..n {
             let dir = self.rand_dir();
             let s = self.rand_range(0.3, 1.0) * speed;
             let life = self.rand_range(0.3, 0.7);
             let vz = self.rand_range(1.0, 4.0);
-            let size = self.rand_range(1.0, 2.5);
+            let size = if self.rand() < 0.4 { 2 } else { 1 };
             self.particles.push(Particle {
                 pos,
                 z: 0.3,
@@ -1193,7 +1234,7 @@ impl World {
                 vz,
                 life,
                 max_life: life,
-                color,
+                bit,
                 size,
             });
         }

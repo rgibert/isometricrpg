@@ -5,12 +5,10 @@
 
 use macroquad::math::{Vec2, vec2};
 
-/// Width of a tile's diamond in virtual pixels.
-pub const TILE_W: f32 = 32.0;
-/// Height of a tile's diamond in virtual pixels.
-pub const TILE_H: f32 = 16.0;
-/// Height of a full wall block in virtual pixels.
-pub const BLOCK_H: f32 = 16.0;
+/// Width of a map cell's diamond in virtual pixels: two ground tiles.
+pub const TILE_W: f32 = 64.0;
+/// Height of a map cell's diamond in virtual pixels.
+pub const TILE_H: f32 = 32.0;
 
 /// Projects a world position onto the screen plane (ground level).
 pub fn to_screen(p: Vec2) -> Vec2 {
