@@ -139,6 +139,14 @@ impl Telemetry {
         });
     }
 
+    /// Reports a problem that the game recovered from, such as a save that
+    /// could not be written.
+    pub fn error(&self, message: &str) {
+        if self.guard.is_some() {
+            sentry::capture_message(message, sentry::Level::Error);
+        }
+    }
+
     pub fn set_tag(&self, key: &str, value: &str) {
         if self.guard.is_some() {
             sentry::configure_scope(|s| s.set_tag(key, value));

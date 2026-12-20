@@ -1295,7 +1295,9 @@ impl Renderer {
 
     // ---------------------------------------------------------------- screens
 
-    pub fn draw_title(&self, show_keys: bool) {
+    /// The title screen. With saved games it offers `menu` in place of the
+    /// "press to begin" prompt, and returns each item's rectangle.
+    pub fn draw_title(&self, show_keys: bool, menu: Option<(&[String], usize)>) -> Vec<Rect> {
         let cx = self.vw / 2.0;
         draw_rectangle(0.0, 0.0, self.vw, VH, Color::new(0.0, 0.02, 0.05, 0.35));
         let bob = (self.time * 1.5).sin() * 2.0;
@@ -1308,7 +1310,29 @@ impl Renderer {
             FONT,
             rgb(200, 230, 200),
         );
-        if (self.time * 2.0) as i32 % 2 == 0 {
+        let mut rects = Vec::new();
+        if let Some((items, selected)) = menu {
+            let row = 18.0;
+            let w = 150.0;
+            for (i, item) in items.iter().enumerate() {
+                let r = Rect::new(cx - w / 2.0, 134.0 + i as f32 * row, w, row - 2.0);
+                let color = if i == selected {
+                    draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.0, 0.0, 0.0, 0.35));
+                    let m = vec2(r.x + 8.0, r.y + r.h / 2.0);
+                    draw_triangle(
+                        m + vec2(0.0, -4.0),
+                        m + vec2(0.0, 4.0),
+                        m + vec2(5.0, 0.0),
+                        rgb(250, 230, 150),
+                    );
+                    rgb(250, 230, 150)
+                } else {
+                    WHITE
+                };
+                text_centered(item, cx, r.y + 13.0, FONT, color);
+                rects.push(r);
+            }
+        } else if (self.time * 2.0) as i32 % 2 == 0 {
             let prompt = if show_keys {
                 "Press Space to begin"
             } else {
@@ -1327,6 +1351,25 @@ impl Renderer {
         }
         let v = format!("v{}", crate::telemetry::version());
         text(&v, 4.0, VH - 4.0, 12, rgb(150, 150, 160));
+        rects
+    }
+
+    /// A short notice in the bottom corner, such as "Game saved".
+    pub fn draw_toast(&self, message: &str, alpha: f32) {
+        if alpha <= 0.0 {
+            return;
+        }
+        let tw = text_width(message, 12);
+        let x = self.vw - tw - 10.0;
+        let y = VH - 10.0;
+        draw_rectangle(
+            x - 4.0,
+            y - 10.0,
+            tw + 8.0,
+            14.0,
+            with_alpha(INK, 0.75 * alpha),
+        );
+        text(message, x, y, 12, with_alpha(rgb(250, 235, 200), alpha));
     }
 
     pub fn draw_victory(&self, w: &World, t: f32) {
