@@ -341,9 +341,32 @@ mod tests {
             for a in [
                 &art.hero.armed.walk[f],
                 &art.hero.plain.walk[f],
+                &art.hero.lit.walk[f],
                 &art.knight.walk[f],
             ] {
                 assert!((6..=8).contains(&a.frames.len()));
+            }
+        }
+    }
+
+    #[test]
+    fn the_carried_torch_has_a_flame_in_every_frame() {
+        let art = Art::build();
+        let h = &art.hero;
+        for f in 0..4 {
+            let frames = h.lit.idle[f]
+                .frames
+                .iter()
+                .chain(&h.lit.walk[f].frames)
+                .chain(&h.lit_attack[f].frames)
+                .chain([&h.lit_hurt[f]]);
+            for &id in frames {
+                let top = h.flame_of(id).expect("torch frame has a flame");
+                // Held about shoulder high, beside the body.
+                assert!((-44.0..=-24.0).contains(&top.y), "{top}");
+            }
+            for &id in &h.armed.idle[f].frames {
+                assert!(h.flame_of(id).is_none());
             }
         }
     }

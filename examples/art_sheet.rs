@@ -2,7 +2,8 @@
 //!
 //! `cargo run --example art_sheet -- <out dir> [scale]` writes `atlas.png`,
 //! `lineup.png` (1×, as the game draws them) and `lineup-<scale>x.png`
-//! (each pixel a whole-number block, for looking at closely).
+//! (each pixel a whole-number block, for looking at closely), plus
+//! `frames-<scale>x.png` and `torch-<scale>x.png` for checking animations.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -109,6 +110,32 @@ fn main() {
         s.w * scale,
         s.h * scale,
         &s.scaled(scale),
+    );
+
+    // The hero carrying a torch: four facings, a walk and a swing.
+    let mut t = Strip::new(640, 230);
+    let hero = &art.hero;
+    let with_flame = |t: &mut Strip, id: Id, x: i32, y: i32| {
+        t.put(&art, id, x, y);
+        if let Some(top) = hero.flame_of(id) {
+            let flame = hero.flame.frames[(x as usize / 40) % hero.flame.frames.len()];
+            t.put(&art, flame, x + top.x as i32, y + top.y as i32 + 1);
+        }
+    };
+    for (i, f) in [art::SE, art::SW, art::NE, art::NW].into_iter().enumerate() {
+        with_flame(&mut t, hero.lit.idle[f].first(), 30 + i as i32 * 44, 64);
+    }
+    for (i, &id) in hero.lit.walk[art::SE].frames.iter().enumerate() {
+        with_flame(&mut t, id, 30 + i as i32 * 44, 138);
+    }
+    for (i, &id) in hero.lit_attack[art::SW].frames.iter().enumerate() {
+        with_flame(&mut t, id, 30 + i as i32 * 64, 214);
+    }
+    write_png(
+        &format!("{out}/torch-{scale}x.png"),
+        t.w * scale,
+        t.h * scale,
+        &t.scaled(scale),
     );
 
     // Every hero animation, one row each, for checking frames.

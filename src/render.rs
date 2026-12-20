@@ -876,8 +876,11 @@ impl Renderer {
             Self::ellipse(at, rx, ry, Color::new(STEP, 0.0, 0.0, 1.0));
         }
         let mut lights: Vec<(Light, bool)> = Vec::new();
-        if map.kind == MapKind::Dungeon && !matches!(w.mode, Mode::GameOver { .. }) {
-            // The hero carries a faint glow, enough to find the way.
+        if map.kind == MapKind::Dungeon
+            && !w.player.has_sword
+            && !matches!(w.mode, Mode::GameOver { .. })
+        {
+            // Without a torch the hero has a faint glow to find the way.
             lights.push((
                 Light {
                     at: self.sp(w.player.pos) - vec2(0.0, 18.0),
@@ -1160,10 +1163,19 @@ impl Renderer {
         self.shadows.push((at + vec2(2.0, 2.0), 5.0, 2.0));
         let f = facing_index(p.facing);
         let hero = &self.art.hero;
-        let set = if p.has_sword {
+        // Underground the hero carries a torch in the free hand.
+        let torch = p.has_sword && w.stage().map.kind == MapKind::Dungeon;
+        let set = if torch {
+            &hero.lit
+        } else if p.has_sword {
             &hero.armed
         } else {
             &hero.plain
+        };
+        let (attack, hurt_pose) = if torch {
+            (&hero.lit_attack, &hero.lit_hurt)
+        } else {
+            (&hero.attack, &hero.hurt)
         };
         let hurt_for = crate::game::HURT_TIME - p.hurt_t;
         let hurt = p.hurt_t > 0.0
@@ -1171,9 +1183,9 @@ impl Renderer {
             && p.hp < p.max_hp + 1
             && !matches!(w.mode, Mode::Dialog(_));
         let id = if p.swinging() {
-            hero.attack[f].once(p.swing_progress() * hero.attack[f].total())
+            attack[f].once(p.swing_progress() * attack[f].total())
         } else if hurt && p.hurt_t > 0.0 && w.player.knock.length() > 0.5 {
-            hero.hurt[f]
+            hurt_pose[f]
         } else if p.moving && matches!(w.mode, Mode::Playing) {
             set.walk[f].at(p.walk_t / 10.0)
         } else {
@@ -1185,6 +1197,16 @@ impl Renderer {
             p.hurt_t > 0.0 && !flash && hurt_for > 0.12 && ((p.hurt_t * 14.0) as i32) % 2 == 1;
         if !blink_off {
             self.spr(id, at, flash);
+        }
+        if let Some(top) = hero.flame_of(id) {
+            let flame = hero.flame.at(self.time);
+            self.spr(flame, at + top + vec2(0.0, 1.0), false);
+            self.lights.push(Light {
+                at: at + top - vec2(0.0, 4.0),
+                radii: &[128.0, 80.0, 40.0],
+                warm: 1,
+                from: Some(tile_at(p.pos)),
+            });
         }
         Some((id, at, self.sprite_rect(id, at)))
     }

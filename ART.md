@@ -51,6 +51,10 @@ darkened and lightened. Hit flashes, fades and tints are palette swaps.
   can see from its own cell; its rings are kept only on those cells, on the
   wall faces turned to them (outer walls count when the light reaches them
   from inside) and on what stands in lit cells.
+- Underground the hero carries a torch in the free hand: its own frames
+  for every facing, walk, swing and hurt pose, with a four-frame flame
+  drawn at the torch top. It is the hero's light in the dungeon and is
+  stopped by walls like any other.
 - Torches can be snuffed and relit (walk up and press the action button);
   the warden blows out the torches near it when it is badly hurt, and the
   room goes dark.
@@ -81,4 +85,5 @@ cargo run --example art_sheet -- art 3
 ```
 
 writes `art/lineup.png`, `art/lineup-3x.png`, `art/atlas.png` (every frame
-the game uses) and `art/frames-3x.png` (each animation's frames in a row).
+the game uses), `art/frames-3x.png` (each animation's frames in a row) and
+`art/torch-3x.png` (the hero carrying a torch).

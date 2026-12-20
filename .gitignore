@@ -23,3 +23,4 @@ captures/
 # Regenerable art sheets
 /art/atlas.png
 /art/frames-*.png
+/art/torch-*.png

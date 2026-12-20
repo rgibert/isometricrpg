@@ -20,7 +20,8 @@ plus desktop Linux for development.
 
 - Talk to the sage to get your sword.
 - Bushes are brambles: cut them for hearts and gems, and to find what they hide.
-- Locked doors in the ruins each need a small key from a chest.
+- Locked doors in the ruins each need a small key from a chest. You carry a
+  torch underground; wall torches can be put out and lit again.
 - The warden's bark is armour. Let it charge into a wall, then strike while it is dazed.
 - Falling sends you back to the start of the area with full hearts; your progress stays.
 

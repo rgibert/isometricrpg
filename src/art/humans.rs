@@ -29,12 +29,29 @@ pub struct HeroArt {
     /// The swing, played over the game's swing time.
     pub attack: [Anim; 4],
     pub hurt: [Id; 4],
+    /// Carrying a torch underground: the armed walker, swing and hurt pose
+    /// with a torch raised in the free hand.
+    pub lit: Walker,
+    pub lit_attack: [Anim; 4],
+    pub lit_hurt: [Id; 4],
+    /// The carried torch's flame, drawn over the torch top.
+    pub flame: Anim,
+    /// Where each torch-carrying frame's flame goes, from the feet.
+    pub flames: Vec<(Id, (i32, i32))>,
     /// The outline alone of every hero frame, shown through walls; indexed
     /// by frame id, see [`HeroArt::edge_of`].
     pub edges: Vec<(Id, Id)>,
 }
 
 impl HeroArt {
+    /// Where the carried torch's flame sits in a frame, from the feet.
+    pub fn flame_of(&self, id: Id) -> Option<Vec2> {
+        self.flames
+            .iter()
+            .find(|(f, _)| *f == id)
+            .map(|(_, (x, y))| vec2(*x as f32, *y as f32))
+    }
+
     pub fn edge_of(&self, id: Id) -> Option<Id> {
         self.edges.iter().find(|(f, _)| *f == id).map(|(_, e)| *e)
     }
@@ -57,6 +74,8 @@ struct Pose {
     arc: Option<(f32, f32)>,
     /// Scarf and plume flutter.
     wave: f32,
+    /// A torch raised in the far hand.
+    torch: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -112,7 +131,11 @@ fn robe(c: &mut Canvas, pts: &[Vec2], ramp: &[u8], bias: f32) {
     }
 }
 
-fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
+/// A drawn frame: the body, effects stamped over it, and where the top of
+/// a carried torch is (canvas pixels), for the flame.
+type Drawn = (Canvas, Canvas, Option<(i32, i32)>);
+
+fn draw(who: Who, facing: usize, pose: &Pose) -> Drawn {
     let (side, front) = facing_parts(facing);
     let r = Rig { side, front };
     let mut c = Canvas::sized(CW, CH, SIZE, (AX as i32, AY as i32));
@@ -221,8 +244,23 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
     }
 
     // Far limbs, a shade darker.
+    let mut torch_top = None;
     if who != Who::Sage {
-        arm(&mut c, -near, pose.hands[1], -0.35);
+        if pose.torch {
+            // Held up and forward, swinging a little with the walk.
+            let h = arm(
+                &mut c,
+                -near,
+                pose.hands[1] * 0.3 + vec2(-near * 5.0, -10.0),
+                -0.35,
+            );
+            let top = h + vec2(-near * side * 2.0, -13.0);
+            c.limb(h + vec2(0.0, 3.0), top, 1.4, ramp::WOOD, 0.0, false);
+            c.blob(top, vec2(2.4, 1.8), &[INK, UMBER, BROWN], 0.0, false);
+            torch_top = Some(c.px_at(top));
+        } else {
+            arm(&mut c, -near, pose.hands[1], -0.35);
+        }
         leg(&mut c, -near, pose.feet[1], -0.35);
         leg(&mut c, near, pose.feet[0], 0.0);
     }
@@ -594,7 +632,7 @@ fn draw(who: Who, facing: usize, pose: &Pose) -> (Canvas, Canvas) {
             fx.set(ox + 2, oy - 4, if k == 2 { WHITE } else { CYAN });
         }
     }
-    (c, fx)
+    (c, fx, torch_top)
 }
 
 /// The sweep of the blade: hard bands, brightest at the leading edge.
@@ -632,10 +670,55 @@ fn slash(fx: &mut Canvas, r: &Rig, from: f32, to: f32, front: bool) {
     }
 }
 
-fn add(b: &mut Builder, pair: (Canvas, Canvas)) -> Id {
-    let (mut c, fx) = pair;
+fn add(b: &mut Builder, drawn: Drawn) -> Id {
+    let (mut c, fx, _) = drawn;
     c.stamp(&fx, 0, 0);
     b.add(c, AX as i32, AY as i32)
+}
+
+/// Where each torch-carrying frame's flame sits, from the feet.
+type Flames = Vec<(Id, (i32, i32))>;
+
+/// Adds a frame, noting where its torch flame goes if it carries one.
+fn put(b: &mut Builder, drawn: Drawn, flames: &mut Flames) -> Id {
+    let top = drawn.2;
+    let id = add(b, drawn);
+    if let Some((x, y)) = top {
+        flames.push((id, (x - AX as i32, y - AY as i32)));
+    }
+    id
+}
+
+/// The small flame of a carried torch: four frames, drawn one by one.
+fn hand_flame(frame: usize) -> Canvas {
+    let mut c = Canvas::new(14, 18);
+    let (ax, ay) = (7.0, 15.0);
+    let lean = [0.0, 1.0, 0.0, -1.0][frame % 4];
+    let h = [9.0, 11.0, 8.0, 10.0][frame % 4];
+    c.poly_fill(
+        &[
+            vec2(ax - 3.5, ay),
+            vec2(ax + 3.5, ay),
+            vec2(ax + 2.5, ay - h * 0.5),
+            vec2(ax + lean * 1.5, ay - h),
+            vec2(ax - 2.5, ay - h * 0.55),
+        ],
+        RED,
+    );
+    c.poly_fill(
+        &[
+            vec2(ax - 2.0, ay),
+            vec2(ax + 2.5, ay),
+            vec2(ax + lean, ay - h * 0.6),
+        ],
+        FLAME,
+    );
+    c.rect(ax as i32 - 1, ay as i32 - 3, 2, 2, YELLOW);
+    c.outline(CRIMSON);
+    if frame % 2 == 1 {
+        c.set((ax + lean * 2.0) as i32, (ay - h - 2.0) as i32, AMBER);
+    }
+    c
 }
 
 fn idle_poses(wave_amp: f32) -> Vec<(Pose, f32)> {
@@ -681,19 +764,36 @@ fn walk_pose(i: usize, n: usize, stride: f32, lift: f32, lean: f32) -> Pose {
 }
 
 fn walker(b: &mut Builder, who: Who, stride: f32, lift: f32, lean: f32, hold: f32) -> Walker {
+    walker_with(b, who, (stride, lift, lean, hold), false, &mut Vec::new())
+}
+
+fn walker_with(
+    b: &mut Builder,
+    who: Who,
+    (stride, lift, lean, hold): (f32, f32, f32, f32),
+    torch: bool,
+    flames: &mut Flames,
+) -> Walker {
     let mut idle: [Anim; 4] = Default::default();
     let mut walk: [Anim; 4] = Default::default();
     for f in 0..4 {
         let mut frames = Vec::new();
         let mut holds = Vec::new();
         for (pose, h) in idle_poses(1.5) {
-            frames.push(add(b, draw(who, f, &pose)));
+            let pose = Pose { torch, ..pose };
+            frames.push(put(b, draw(who, f, &pose), flames));
             holds.push(h);
         }
         idle[f] = Anim::new(frames, holds);
         let n = 8;
         let frames = (0..n)
-            .map(|i| add(b, draw(who, f, &walk_pose(i, n, stride, lift, lean))))
+            .map(|i| {
+                let pose = Pose {
+                    torch,
+                    ..walk_pose(i, n, stride, lift, lean)
+                };
+                put(b, draw(who, f, &pose), flames)
+            })
             .collect();
         walk[f] = Anim::even(frames, hold);
     }
@@ -702,7 +802,7 @@ fn walker(b: &mut Builder, who: Who, stride: f32, lift: f32, lean: f32, hold: f3
 
 /// The swing: wind-up, two sweeping frames, the strike held a beat longer,
 /// then recovery. Holds add up to the game's swing time.
-fn attack(b: &mut Builder, f: usize) -> Anim {
+fn swing(b: &mut Builder, f: usize, torch: bool, flames: &mut Flames) -> Anim {
     type Swing = (f32, Vec2, f32, Option<(f32, f32)>, f32);
     let poses: [Swing; 5] = [
         (-2.5, vec2(-3.0, -45.0), -1.5, None, 0.035),
@@ -722,33 +822,45 @@ fn attack(b: &mut Builder, f: usize) -> Anim {
             sword: Some(angle),
             arc,
             wave: 1.0 + k as f32 * 0.5,
+            torch,
             ..Pose::default()
         };
-        frames.push(add(b, draw(Who::Hero { armed: true }, f, &pose)));
+        frames.push(put(b, draw(Who::Hero { armed: true }, f, &pose), flames));
         holds.push(hold);
     }
     Anim::new(frames, holds)
 }
 
 pub fn hero(b: &mut Builder) -> HeroArt {
-    let plain = walker(b, Who::Hero { armed: false }, 7.0, 4.0, 1.5, 0.0625);
-    let armed = walker(b, Who::Hero { armed: true }, 7.0, 4.0, 1.5, 0.0625);
-    let attack: [Anim; 4] = std::array::from_fn(|f| attack(b, f));
-    let hurt: [Id; 4] = std::array::from_fn(|f| {
-        let pose = Pose {
-            lean: -3.0,
-            bob: 1.0,
-            squint: true,
-            feet: [(-2.0, 0.0), (2.0, 1.0)],
-            hands: [vec2(-3.0, -9.0), vec2(-2.0, -8.0)],
-            wave: 3.0,
-            ..Pose::default()
-        };
-        add(b, draw(Who::Hero { armed: true }, f, &pose))
-    });
+    let gait = (7.0, 4.0, 1.5, 0.0625);
+    let mut flames = Vec::new();
+    let plain = walker_with(b, Who::Hero { armed: false }, gait, false, &mut flames);
+    let armed = walker_with(b, Who::Hero { armed: true }, gait, false, &mut flames);
+    let lit = walker_with(b, Who::Hero { armed: true }, gait, true, &mut flames);
+    let attack: [Anim; 4] = std::array::from_fn(|f| swing(b, f, false, &mut flames));
+    let lit_attack: [Anim; 4] = std::array::from_fn(|f| swing(b, f, true, &mut flames));
+    let mut hurt_with = |torch: bool| -> [Id; 4] {
+        std::array::from_fn(|f| {
+            let pose = Pose {
+                lean: -3.0,
+                bob: 1.0,
+                squint: true,
+                feet: [(-2.0, 0.0), (2.0, 1.0)],
+                hands: [vec2(-3.0, -9.0), vec2(-2.0, -8.0)],
+                wave: 3.0,
+                torch,
+                ..Pose::default()
+            };
+            put(b, draw(Who::Hero { armed: true }, f, &pose), &mut flames)
+        })
+    };
+    let hurt = hurt_with(false);
+    let lit_hurt = hurt_with(true);
+    let flame_frames = (0..4).map(|k| b.add_glow(hand_flame(k), 7, 15)).collect();
+    let flame = Anim::even(flame_frames, 0.09);
     // Outlines for seeing the hero behind walls.
     let mut ids: Vec<Id> = Vec::new();
-    for w in [&plain, &armed] {
+    for w in [&plain, &armed, &lit] {
         for f in 0..4 {
             ids.extend(&w.idle[f].frames);
             ids.extend(&w.walk[f].frames);
@@ -756,7 +868,9 @@ pub fn hero(b: &mut Builder) -> HeroArt {
     }
     for f in 0..4 {
         ids.extend(&attack[f].frames);
+        ids.extend(&lit_attack[f].frames);
         ids.push(hurt[f]);
+        ids.push(lit_hurt[f]);
     }
     ids.sort();
     ids.dedup();
@@ -772,6 +886,11 @@ pub fn hero(b: &mut Builder) -> HeroArt {
         armed,
         attack,
         hurt,
+        lit,
+        lit_attack,
+        lit_hurt,
+        flame,
+        flames,
         edges,
     }
 }
