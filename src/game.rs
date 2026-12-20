@@ -15,6 +15,8 @@ const SWING_TIME: f32 = 0.26;
 const SWING_ACTIVE: f32 = 0.16;
 const SWORD_REACH: f32 = 0.8;
 const SWORD_RADIUS: f32 = 0.75;
+/// Tiles per second a pickup slides when pushed out of an unreachable spot.
+const PICKUP_NUDGE_SPEED: f32 = 4.0;
 const HURT_TIME: f32 = 1.0;
 const INTERACT_REACH: f32 = 0.85;
 
@@ -1038,7 +1040,21 @@ impl World {
         let ppos = self.player.pos;
         let mut got = Vec::new();
         let stage = self.stage_mut();
+        let map = &stage.map;
         for (i, p) in stage.pickups.iter_mut().enumerate() {
+            // A drop beside a rock, wall or water can land where the player
+            // can't get close enough to grab it: nudge it to open ground.
+            if map.collides(p.pos, PLAYER_RADIUS, false)
+                && let Some(to) = map.nearest_open(p.pos, PLAYER_RADIUS, false, 3.0)
+            {
+                let gap = to - p.pos;
+                let step = PICKUP_NUDGE_SPEED * dt;
+                p.pos = if gap.length() <= step {
+                    to
+                } else {
+                    p.pos + gap.normalize() * step
+                };
+            }
             p.age += dt;
             p.vz -= 18.0 * dt;
             p.z = (p.z + p.vz * dt).max(0.0);
@@ -1256,6 +1272,25 @@ mod tests {
     fn clear_enemies(w: &mut World) {
         w.overworld.enemies.clear();
         w.dungeon.enemies.clear();
+    }
+
+    #[test]
+    fn pickups_jammed_against_walls_slide_free() {
+        let mut w = World::new();
+        clear_enemies(&mut w);
+        w.overworld.pickups.clear();
+        // Right up against the tree line at x = 0, where the player can't reach.
+        let y = w.player.pos.y;
+        let jammed = vec2(1.05, y);
+        assert!(w.overworld.map.collides(jammed, PLAYER_RADIUS, false));
+        w.overworld
+            .pickups
+            .push(Pickup::dropped(PickupKind::Gem, jammed));
+        w.player.pos = vec2(6.5, y);
+        step(&mut w, &idle(), 1.0);
+        let p = w.overworld.pickups[0].pos;
+        assert!(!w.overworld.map.collides(p, PLAYER_RADIUS, false));
+        assert!(p.x >= 1.0 + PLAYER_RADIUS - 0.01);
     }
 
     #[test]

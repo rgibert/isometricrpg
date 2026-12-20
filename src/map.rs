@@ -361,6 +361,38 @@ impl Map {
         (out, blocked)
     }
 
+    /// The closest point to `p` where a square of half-size `r` fits without
+    /// colliding, searched in rings out to `max_dist`. Returns `p` itself if
+    /// it is already clear.
+    pub fn nearest_open(&self, p: Vec2, r: f32, flying: bool, max_dist: f32) -> Option<Vec2> {
+        if !self.collides(p, r, flying) {
+            return Some(p);
+        }
+        const STEP: f32 = 0.05;
+        let rings = (max_dist / STEP).ceil() as i32;
+        for ring in 1..=rings {
+            let d = ring as f32 * STEP;
+            // Enough samples that neighbours on the ring are about STEP apart.
+            let n = ((std::f32::consts::TAU * d / STEP).ceil() as i32).max(8);
+            let mut best: Option<Vec2> = None;
+            for i in 0..n {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                let c = p + vec2(a.cos(), a.sin()) * d;
+                if !self.collides(c, r, flying) {
+                    // Prefer spots near a tile centre so the result is stable.
+                    let score = |v: Vec2| v.distance(tile_center(tile_at(v).0, tile_at(v).1));
+                    if best.is_none_or(|b| score(c) < score(b)) {
+                        best = Some(c);
+                    }
+                }
+            }
+            if best.is_some() {
+                return best;
+            }
+        }
+        None
+    }
+
     /// A walkable tile next to `(x, y)`, preferring the side facing the
     /// viewer, used to place the player beside doorways.
     pub fn open_neighbour(&self, x: i32, y: i32) -> Option<(i32, i32)> {
@@ -441,6 +473,23 @@ mod tests {
         let (p, blocked) = m.slide(tile_center(1, 1), vec2(2.0, 0.0), 0.3, false);
         assert!(blocked);
         assert!(p.x < 2.0);
+    }
+
+    #[test]
+    fn nearest_open_pushes_out_of_walls() {
+        let m = tiny();
+        // Hugging the bush at (3, 1): too close for the player to stand.
+        let p = vec2(2.9, 1.5);
+        assert!(m.collides(p, 0.28, false));
+        let q = m.nearest_open(p, 0.28, false, 2.0).unwrap();
+        assert!(!m.collides(q, 0.28, false));
+        assert!(q.distance(p) < 0.5);
+        // In the middle of the water tile it still finds dry land.
+        let q = m.nearest_open(tile_center(2, 2), 0.28, false, 2.0).unwrap();
+        assert!(!m.collides(q, 0.28, false));
+        // Already clear: unchanged.
+        let c = tile_center(1, 1);
+        assert_eq!(m.nearest_open(c, 0.28, false, 2.0), Some(c));
     }
 
     #[test]
