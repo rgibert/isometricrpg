@@ -55,27 +55,29 @@ fn quad(a: Vec2, b: Vec2, c: Vec2, d: Vec2, color: Color) {
     draw_triangle(a, c, d, color);
 }
 
-/// Text in the default font at virtual-pixel size.
+/// Whole-number scale of the pixel font that stands in for a requested
+/// size, so text of every size stays on the pixel grid.
+fn text_scale(size: u16) -> f32 {
+    match size {
+        0..=17 => 1.0,
+        18..=39 => 2.0,
+        _ => 4.0,
+    }
+}
+
+/// Text in the pixel font, with its baseline at `y`.
 pub fn text(s: &str, x: f32, y: f32, size: u16, color: Color) {
-    draw_text_ex(
-        s,
-        x.round(),
-        y.round(),
-        TextParams {
-            font_size: size,
-            color,
-            ..Default::default()
-        },
-    );
+    crate::font::draw(s, x.round(), y.round(), text_scale(size), color);
 }
 
 pub fn text_width(s: &str, size: u16) -> f32 {
-    measure_text(s, None, size, 1.0).width
+    crate::font::width(s, text_scale(size))
 }
 
-/// Text with a one-pixel drop shadow.
+/// Text with a drop shadow one font pixel deep.
 pub fn text_shadow(s: &str, x: f32, y: f32, size: u16, color: Color) {
-    text(s, x + 1.0, y + 1.0, size, INK);
+    let d = text_scale(size);
+    text(s, x + d, y + d, size, INK);
     text(s, x, y, size, color);
 }
 
@@ -1341,13 +1343,10 @@ impl Renderer {
             text_centered(prompt, cx, 160.0, FONT, WHITE);
         }
         if show_keys {
-            text_centered(
-                "Move: WASD / arrows    Action: Space    Pause: Esc",
-                cx,
-                VH - 26.0,
-                12,
-                rgb(200, 200, 210),
-            );
+            let hint = "Move: WASD / arrows   Action: Space   Pause: Esc";
+            let w = text_width(hint, FONT) + 16.0;
+            draw_rectangle(cx - w / 2.0, VH - 38.0, w, 17.0, with_alpha(INK, 0.6));
+            text_centered(hint, cx, VH - 26.0, FONT, rgb(245, 240, 225));
         }
         let v = format!("v{}", crate::telemetry::version());
         text(&v, 4.0, VH - 4.0, 12, rgb(150, 150, 160));

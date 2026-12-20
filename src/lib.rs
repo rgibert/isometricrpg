@@ -1,6 +1,7 @@
 //! Thornvale: an isometric action adventure.
 
 pub mod app;
+pub mod font;
 pub mod game;
 pub mod icon;
 pub mod input;
