@@ -6,6 +6,8 @@ use std::path::PathBuf;
 pub struct Settings {
     pub music: bool,
     pub sound: bool,
+    /// Save the game automatically at checkpoints and once a minute.
+    pub autosave: bool,
     /// Send crash and error reports to Sentry.
     pub crash_reports: bool,
     /// Send performance traces to Sentry.
@@ -17,6 +19,7 @@ impl Default for Settings {
         Settings {
             music: true,
             sound: true,
+            autosave: true,
             crash_reports: true,
             performance: true,
         }
@@ -34,6 +37,7 @@ impl Settings {
             match key.trim() {
                 "music" => s.music = on,
                 "sound" => s.sound = on,
+                "autosave" => s.autosave = on,
                 "crash_reports" => s.crash_reports = on,
                 "performance" => s.performance = on,
                 _ => {}
@@ -44,8 +48,8 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         format!(
-            "music={}\nsound={}\ncrash_reports={}\nperformance={}\n",
-            self.music, self.sound, self.crash_reports, self.performance
+            "music={}\nsound={}\nautosave={}\ncrash_reports={}\nperformance={}\n",
+            self.music, self.sound, self.autosave, self.crash_reports, self.performance
         )
     }
 
@@ -105,6 +109,7 @@ mod tests {
         let s = Settings {
             music: false,
             sound: true,
+            autosave: false,
             crash_reports: false,
             performance: true,
         };
@@ -115,7 +120,7 @@ mod tests {
     fn missing_or_junk_lines_use_defaults() {
         let s = Settings::parse("music=false\ngarbage\nunknown=1\n");
         assert!(!s.music);
-        assert!(s.sound && s.crash_reports && s.performance);
+        assert!(s.sound && s.autosave && s.crash_reports && s.performance);
         assert_eq!(Settings::parse(""), Settings::default());
     }
 }

@@ -332,7 +332,7 @@ impl Stage {
 }
 
 impl Pickup {
-    fn still(kind: PickupKind, pos: Vec2) -> Self {
+    pub(crate) fn still(kind: PickupKind, pos: Vec2) -> Self {
         Pickup {
             kind,
             pos,
@@ -352,6 +352,7 @@ impl Pickup {
     }
 }
 
+#[derive(Debug)]
 pub struct World {
     pub level: Level,
     pub overworld: Stage,
@@ -364,7 +365,9 @@ pub struct World {
     pub time: f32,
     pub boss_defeated: bool,
     pub deaths: u32,
-    rng: u64,
+    /// Set when something worth auto-saving happens; the app clears it.
+    pub checkpoint: bool,
+    pub(crate) rng: u64,
 }
 
 impl World {
@@ -388,6 +391,7 @@ impl World {
             time: 0.0,
             boss_defeated: false,
             deaths: 0,
+            checkpoint: false,
             rng: seed | 1,
         }
     }
@@ -506,6 +510,7 @@ impl World {
                 DialogEnd::None => {}
                 DialogEnd::GiveSword => {
                     self.player.has_sword = true;
+                    self.checkpoint = true;
                     self.events.push(Sfx::Item);
                 }
                 DialogEnd::Win => {
@@ -655,6 +660,7 @@ impl World {
             Tile::Chest => {
                 let treasure = self.stage().map.chest(tx, ty);
                 self.stage_mut().map.set(tx, ty, Tile::ChestOpen);
+                self.checkpoint = true;
                 self.events.push(Sfx::Chest);
                 match treasure {
                     Some(Treasure::Key) => {
@@ -687,6 +693,7 @@ impl World {
                 if self.player.keys > 0 {
                     self.player.keys -= 1;
                     self.stage_mut().map.set(tx, ty, Tile::DoorOpen);
+                    self.checkpoint = true;
                     self.events.push(Sfx::Door);
                     self.burst(
                         tile_center(tx, ty),
@@ -802,6 +809,7 @@ impl World {
             self.burst(pos, color, 60, 6.0);
             self.shake = 0.6;
             self.boss_defeated = true;
+            self.checkpoint = true;
             self.stage_mut().projectiles.clear();
             self.stage_mut()
                 .pickups
@@ -1064,11 +1072,13 @@ impl World {
             }
             PickupKind::Key => {
                 pl.keys += 1;
+                self.checkpoint = true;
                 self.events.push(Sfx::Item);
             }
             PickupKind::HeartContainer => {
                 pl.max_hp += 2;
                 pl.hp = pl.max_hp;
+                self.checkpoint = true;
                 self.events.push(Sfx::Item);
             }
             PickupKind::Thornheart => {
@@ -1115,6 +1125,7 @@ impl World {
 
     fn enter_level(&mut self, to: Level) {
         self.level = to;
+        self.checkpoint = true;
         self.stage_mut().projectiles.clear();
         let map = &self.stage().map;
         self.player.pos = match to {

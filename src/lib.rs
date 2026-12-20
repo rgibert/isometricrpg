@@ -8,6 +8,7 @@ pub mod iso;
 pub mod levels;
 pub mod map;
 pub mod render;
+pub mod save;
 pub mod settings;
 pub mod synth;
 pub mod telemetry;

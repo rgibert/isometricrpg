@@ -23,6 +23,20 @@ image) and **Android** (APK), plus desktop Linux for development.
 - The warden's bark is armour. Let it charge into a wall, then strike while it is dazed.
 - Falling sends you back to the start of the area with full hearts; your progress stays.
 
+### Saving
+
+- **Save game** in the pause menu writes to one of three slots.
+- The game also auto-saves to its own slot when you get an item, open a chest
+  or door, change area or beat the warden, at least once a minute while you
+  play, and when you quit or the app goes to the background. Turn it off with
+  **Auto-save** in the pause menu.
+- Once a save exists, the title screen offers **Continue** (the most recent
+  save), **New game** and **Load game**.
+- Saves are small text files in the game's data folder, under `saves/`:
+  `~/Library/Application Support/Thornvale` on macOS, `~/.config/thornvale`
+  on Linux and the app's private storage on Android. A boss fight is never
+  saved halfway: loading puts the warden back at full strength.
+
 ## Building
 
 ### Desktop (development)
