@@ -152,7 +152,8 @@ jobs:
         id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: thornvale-macos
+          # The download zip takes the artifact's name, so carry the version.
+          name: thornvale-macos-${{ env.APP_VERSION_NAME }}
           path: dist/*.dmg
           if-no-files-found: error
           retention-days: 14
@@ -312,7 +313,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           debug_apk="$RUNNER_TEMP/thornvale-${version}-debug.apk"
           release_source="$(find builds/thornvale-android-release -name '*.apk' -print -quit)"
-          dmg="$(find builds/thornvale-macos -name '*.dmg' -print -quit)"
+          dmg="$(find builds -path 'builds/thornvale-macos-*/*.dmg' -print -quit)"
           cp builds/thornvale-android-debug/app-debug.apk "$debug_apk"
 
           if [[ "$release_source" == *unsigned* ]]; then
