@@ -47,6 +47,10 @@ darkened and lightened. Hit flashes, fades and tints are palette swaps.
 - Light falls off in a few hard rings. Each light level maps every colour to
   another palette colour (`palette::light_table`), so the final picture only
   ever holds the 32 palette colours.
+- Underground, walls stop light. Each light works out which floor cells it
+  can see from its own cell; its rings are kept only on those cells, on the
+  wall faces turned to them (outer walls count when the light reaches them
+  from inside) and on what stands in lit cells.
 - Torches can be snuffed and relit (walk up and press the action button);
   the warden blows out the torches near it when it is badly hurt, and the
   room goes dark.

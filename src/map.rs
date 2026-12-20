@@ -57,6 +57,14 @@ impl Tile {
         )
     }
 
+    /// Whether light stops here: walls, wall torches and locked doors.
+    pub fn blocks_light(self) -> bool {
+        matches!(
+            self,
+            Tile::Wall | Tile::Torch | Tile::TorchOut | Tile::DoorLocked
+        )
+    }
+
     /// Tiles drawn as raised objects, sorted together with entities.
     pub fn is_tall(self) -> bool {
         matches!(

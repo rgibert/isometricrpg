@@ -15,13 +15,14 @@ use crate::game::{
 };
 use crate::input::{self, Controls};
 use crate::iso;
-use crate::map::{Map, MapKind, Tile, tile_center};
+use crate::map::{Map, MapKind, Tile, tile_at, tile_center};
 use crate::palette::{
     self, AMBER, BROWN, CREAM, CRIMSON, DUSK, FLAME, INK, MIST, NIGHT, PINK, RED, STEEL, UMBER,
     YELLOW, ramp,
 };
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation, PipelineParams};
 use macroquad::prelude::*;
+use std::cell::{Cell, RefCell};
 
 /// The smallest virtual screen; larger windows show more world.
 pub const BASE_W: f32 = 640.0;
@@ -143,6 +144,33 @@ void main() {
     gl_FragColor = texture2D(Lut, vec2((idx + 0.5) / 32.0, (level + warm * 8.0 + 0.5) / 16.0));
 }"#;
 
+/// Copies a texture as it is (added onto the light layer).
+const COPY_FRAGMENT: &str = r#"#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 uv;
+uniform sampler2D Texture;
+void main() {
+    gl_FragColor = texture2D(Texture, uv);
+}"#;
+
+/// Turns a light mask (kept in blue) into a multiplier for every channel.
+const MASK_FRAGMENT: &str = r#"#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 uv;
+uniform sampler2D Texture;
+void main() {
+    float m = texture2D(Texture, uv).b > 0.5 ? 1.0 : 0.0;
+    gl_FragColor = vec4(m, m, m, 1.0);
+}"#;
+
 const PLAIN_VERTEX: &str = r#"#version 100
 attribute vec3 position;
 attribute vec2 texcoord;
@@ -165,6 +193,10 @@ struct Lighting {
     composite: Material,
     add: Material,
     sub: Material,
+    /// Adds a whole layer onto the light layer.
+    add_layer: Material,
+    /// Keeps a light's rings only where its mask is set.
+    mask: Material,
     lut: Texture2D,
 }
 
@@ -205,15 +237,49 @@ impl Lighting {
         };
         let add = blend(Equation::Add)?;
         let sub = blend(Equation::ReverseSubtract)?;
+        let layer = |fragment, color: BlendState| {
+            load_material(
+                ShaderSource::Glsl {
+                    vertex: COMPOSITE_VERTEX,
+                    fragment,
+                },
+                MaterialParams {
+                    pipeline_params: PipelineParams {
+                        color_blend: Some(color),
+                        alpha_blend: Some(BlendState::new(
+                            Equation::Add,
+                            BlendFactor::Zero,
+                            BlendFactor::One,
+                        )),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| format!("light layer shader: {e:?}"))
+        };
+        let add_layer = layer(
+            COPY_FRAGMENT,
+            BlendState::new(Equation::Add, BlendFactor::One, BlendFactor::One),
+        )?;
+        let mask = layer(
+            MASK_FRAGMENT,
+            BlendState::new(
+                Equation::Add,
+                BlendFactor::Zero,
+                BlendFactor::Value(BlendValue::SourceColor),
+            ),
+        )?;
         let table = palette::light_table();
         let lut =
             Texture2D::from_rgba8(palette::COUNT as u16, (palette::LEVELS * 2) as u16, &table);
         lut.set_filter(FilterMode::Nearest);
-        let _ = BlendValue::SourceAlpha;
         Ok(Lighting {
             composite,
             add,
             sub,
+            add_layer,
+            mask,
             lut,
         })
     }
@@ -224,6 +290,67 @@ struct Light {
     at: Vec2,
     radii: &'static [f32],
     warm: usize,
+    /// The map cell the light shines from. Walls between it and a spot
+    /// keep the light off that spot.
+    from: Option<(i32, i32)>,
+}
+
+/// Part of the scene as the light mask sees it, in drawing order.
+enum Piece {
+    /// A wall block: its top and two front faces.
+    Block(i32, i32),
+    /// A sprite standing in a cell: lit when that cell is.
+    Sprite(Id, Vec2, (i32, i32)),
+}
+
+/// Which cells around `from` a light reaches, for `r` cells each way.
+struct Reach {
+    x0: i32,
+    y0: i32,
+    n: i32,
+    seen: Vec<bool>,
+}
+
+impl Reach {
+    fn new(map: &Map, from: (i32, i32), r: i32) -> Reach {
+        let n = 2 * r + 1;
+        let (x0, y0) = (from.0 - r, from.1 - r);
+        let mut seen = vec![false; (n * n) as usize];
+        let src = tile_center(from.0, from.1);
+        let blocked = |x: i32, y: i32| (x, y) != from && map.get(x, y).blocks_light();
+        for j in 0..n {
+            for i in 0..n {
+                let (x, y) = (x0 + i, y0 + j);
+                if !map.in_bounds(x, y) || map.get(x, y).blocks_light() {
+                    continue;
+                }
+                let c = tile_center(x, y);
+                // Any of five points in the cell seen from the source will do.
+                let spots = [
+                    c,
+                    c + vec2(-0.3, -0.3),
+                    c + vec2(0.3, -0.3),
+                    c + vec2(-0.3, 0.3),
+                    c + vec2(0.3, 0.3),
+                ];
+                seen[(j * n + i) as usize] = spots.iter().any(|&p| {
+                    let d = p - src;
+                    let steps = (d.length() * 8.0).ceil().max(1.0) as i32;
+                    (1..steps).all(|k| {
+                        let q = src + d * (k as f32 / steps as f32);
+                        let (qx, qy) = tile_at(q);
+                        (qx, qy) == (x, y) || !blocked(qx, qy)
+                    })
+                });
+            }
+        }
+        Reach { x0, y0, n, seen }
+    }
+
+    fn lit(&self, x: i32, y: i32) -> bool {
+        let (i, j) = (x - self.x0, y - self.y0);
+        i >= 0 && j >= 0 && i < self.n && j < self.n && self.seen[(j * self.n + i) as usize]
+    }
 }
 
 pub struct Renderer {
@@ -252,6 +379,13 @@ pub struct Renderer {
     indexed: bool,
     lights: Vec<Light>,
     shadows: Vec<(Vec2, f32, f32)>,
+    /// One light's mask, and its rings before they are added in.
+    mask_t: RenderTarget,
+    beam_t: RenderTarget,
+    /// Walls and standing sprites as drawn this frame, back to front.
+    pieces: RefCell<Vec<Piece>>,
+    /// The cell whose sprites are being drawn, while it is noted.
+    owner: Cell<Option<(i32, i32)>>,
     banner: Option<(String, f32)>,
     last_level: Option<Level>,
     time: f32,
@@ -339,6 +473,10 @@ impl Renderer {
             indexed: false,
             lights: Vec::new(),
             shadows: Vec::new(),
+            mask_t: target(vw + 2.0, vh + 2.0),
+            beam_t: target(vw + 2.0, vh + 2.0),
+            pieces: RefCell::new(Vec::new()),
+            owner: Cell::new(None),
             banner: None,
             last_level: None,
             time: 0.0,
@@ -358,6 +496,8 @@ impl Renderer {
         if (vw, vh) != (self.vw, self.vh) {
             self.index_t = target(vw + 2.0, vh + 2.0);
             self.light_t = target(vw + 2.0, vh + 2.0);
+            self.mask_t = target(vw + 2.0, vh + 2.0);
+            self.beam_t = target(vw + 2.0, vh + 2.0);
             self.world_t = target(vw + 2.0, vh + 2.0);
             self.ui_t = target(vw, vh);
         }
@@ -448,6 +588,9 @@ impl Renderer {
     }
 
     fn spr(&self, id: Id, at: Vec2, flash: bool) {
+        if let Some(cell) = self.owner.get() {
+            self.pieces.borrow_mut().push(Piece::Sprite(id, at, cell));
+        }
         let f = self.art.frame(id);
         let (tex, color) = if self.indexed {
             let c = if flash {
@@ -607,6 +750,7 @@ impl Renderer {
                         at: self.sp(tile_center(x, y)) - vec2(0.0, 10.0),
                         radii: &[70.0, 36.0],
                         warm: 0,
+                        from: Some((x, y)),
                     });
                 }
             }
@@ -654,7 +798,20 @@ impl Renderer {
 
         let mut hero: Option<(Id, Vec2, Rect)> = None;
         let mut hidden = false;
+        self.pieces.borrow_mut().clear();
         for (_, item) in &items {
+            // Note what is drawn, for the light masks.
+            self.owner.set(match item {
+                Item::Tile(x, y, t) if t.blocks_light() => {
+                    self.pieces.borrow_mut().push(Piece::Block(*x, *y));
+                    None
+                }
+                Item::Tile(x, y, _) => Some((*x, *y)),
+                Item::Player(p) => Some(tile_at(p.pos)),
+                Item::Enemy(e) => Some(tile_at(e.pos)),
+                Item::Pickup(p) => Some(tile_at(p.pos)),
+                Item::Sage(p) | Item::Thorn(p, _) => Some(tile_at(*p)),
+            });
             match item {
                 Item::Tile(x, y, t) => {
                     let r = self.draw_tall(map, *x, *y, *t, w.time);
@@ -679,6 +836,7 @@ impl Renderer {
                 Item::Thorn(p, v) => self.draw_thorn(*p, *v),
             }
         }
+        self.owner.set(None);
         // The hero's outline shows through walls in front of them.
         if hidden
             && let Some((id, at, _)) = hero
@@ -717,18 +875,38 @@ impl Renderer {
         for &(at, rx, ry) in &self.shadows {
             Self::ellipse(at, rx, ry, Color::new(STEP, 0.0, 0.0, 1.0));
         }
-        gl_use_material(&l.add);
+        let mut lights: Vec<(Light, bool)> = Vec::new();
         if map.kind == MapKind::Dungeon && !matches!(w.mode, Mode::GameOver { .. }) {
             // The hero carries a faint glow, enough to find the way.
-            let at = self.sp(w.player.pos) - vec2(0.0, 18.0);
-            for r in [96.0, 52.0] {
-                Self::ellipse(at, r, r * 0.7, Color::new(STEP, 0.0, 0.0, 1.0));
-            }
+            lights.push((
+                Light {
+                    at: self.sp(w.player.pos) - vec2(0.0, 18.0),
+                    radii: &[96.0, 52.0],
+                    warm: 0,
+                    from: Some(tile_at(w.player.pos)),
+                },
+                false,
+            ));
         }
         // Lights flicker by whole steps, a few times a second.
         let tick = (self.time * 7.0) as i32;
-        for (i, light) in self.lights.iter().enumerate() {
-            let jitter = (art::hash(i as i32, tick, 3) % 3) as f32 * 3.0;
+        lights.extend(self.lights.drain(..).map(|l| (l, true)));
+        for (i, (light, flicker)) in lights.iter().enumerate() {
+            let jitter = if *flicker {
+                (art::hash(i as i32, tick, 3) % 3) as f32 * 3.0
+            } else {
+                0.0
+            };
+            // Underground, walls stop the light: its rings are drawn on
+            // their own, cut to what the light can reach, then added in.
+            let masked = map.kind == MapKind::Dungeon && light.from.is_some();
+            if masked {
+                self.draw_light_mask(map, light, jitter);
+                set_camera(&camera_for(&self.beam_t, ww, wh));
+                clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+            }
+            let l = self.lighting.as_ref().expect("lighting is on");
+            gl_use_material(&l.add);
             for (k, r) in light.radii.iter().enumerate() {
                 // The innermost rings are firelight.
                 let warm = if k + light.warm >= light.radii.len() {
@@ -739,8 +917,114 @@ impl Renderer {
                 let r = r + jitter;
                 Self::ellipse(light.at, r, r * 0.62, Color::new(STEP, warm, 0.0, 1.0));
             }
+            if masked {
+                gl_use_material(&l.mask);
+                draw_texture(&self.mask_t.texture, 0.0, 0.0, WHITE);
+                set_camera(&camera_for(&self.light_t, ww, wh));
+                gl_use_material(&l.add_layer);
+                draw_texture(&self.beam_t.texture, 0.0, 0.0, WHITE);
+            }
         }
         gl_use_default_material();
+    }
+
+    /// Draws into `mask_t` where one light reaches: the floor it can see,
+    /// the wall faces turned to it, and what stands in lit cells.
+    fn draw_light_mask(&self, map: &Map, light: &Light, jitter: f32) {
+        let (ww, wh) = (self.vw + 2.0, self.vh + 2.0);
+        let Some(from) = light.from else {
+            return;
+        };
+        let reach_px = light.radii.iter().fold(0.0f32, |a, &b| a.max(b)) + jitter;
+        let r = (reach_px / 24.0).ceil() as i32 + 1;
+        let reach = Reach::new(map, from, r);
+        set_camera(&camera_for(&self.mask_t, ww, wh));
+        gl_use_default_material();
+        clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+        let on = Color::new(0.0, 0.0, 1.0, 1.0);
+        let off = Color::new(0.0, 0.0, 0.0, 1.0);
+        let corner = |x: i32, y: i32, up: f32| self.sp(vec2(x as f32, y as f32)) - vec2(0.0, up);
+        let quad = |a: Vec2, b: Vec2, c: Vec2, d: Vec2, col: Color| {
+            draw_triangle(a, b, c, col);
+            draw_triangle(a, c, d, col);
+        };
+        for y in from.1 - r..=from.1 + r {
+            for x in from.0 - r..=from.0 + r {
+                if reach.lit(x, y) {
+                    quad(
+                        corner(x, y, 0.0),
+                        corner(x + 1, y, 0.0),
+                        corner(x + 1, y + 1, 0.0),
+                        corner(x, y + 1, 0.0),
+                        on,
+                    );
+                }
+            }
+        }
+        let h = art::BLOCK_H as f32;
+        let near = |x: i32, y: i32| (x - from.0).abs() <= r + 2 && (y - from.1).abs() <= r + 2;
+        for piece in self.pieces.borrow().iter() {
+            match *piece {
+                Piece::Block(x, y) => {
+                    if !near(x, y) {
+                        continue;
+                    }
+                    // A face is lit when the open cell in front of it is.
+                    // A face onto nothing (the dungeon's outer edge) is lit
+                    // when the light reaches its wall, up to two cells
+                    // thick, from the other side.
+                    let reached = (-2..=2)
+                        .flat_map(|dy| (-2..=2).map(move |dx| (dx, dy)))
+                        .any(|(dx, dy)| reach.lit(x + dx, y + dy));
+                    let lit = |fx: i32, fy: i32| {
+                        let open = map.in_bounds(fx, fy) && !map.get(fx, fy).blocks_light();
+                        if (open && reach.lit(fx, fy)) || (!open && reached) {
+                            on
+                        } else {
+                            off
+                        }
+                    };
+                    quad(
+                        corner(x + 1, y, 0.0),
+                        corner(x + 1, y + 1, 0.0),
+                        corner(x + 1, y + 1, h),
+                        corner(x + 1, y, h),
+                        lit(x + 1, y),
+                    );
+                    quad(
+                        corner(x, y + 1, 0.0),
+                        corner(x + 1, y + 1, 0.0),
+                        corner(x + 1, y + 1, h),
+                        corner(x, y + 1, h),
+                        lit(x, y + 1),
+                    );
+                    quad(
+                        corner(x, y, h),
+                        corner(x + 1, y, h),
+                        corner(x + 1, y + 1, h),
+                        corner(x, y + 1, h),
+                        off,
+                    );
+                }
+                Piece::Sprite(id, at, (x, y)) => {
+                    if !near(x, y) {
+                        continue;
+                    }
+                    // The index atlas is blue wherever a sprite is solid.
+                    let f = self.art.frame(id);
+                    draw_texture_ex(
+                        &self.atlas_index,
+                        at.x + f.ox as f32,
+                        at.y + f.oy as f32,
+                        if reach.lit(x, y) { on } else { off },
+                        DrawTextureParams {
+                            source: Some(Rect::new(f.x as f32, f.y as f32, f.w as f32, f.h as f32)),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
     }
 
     fn visible_range(&self, map: &Map) -> (i32, i32, i32, i32) {
@@ -845,6 +1129,7 @@ impl Renderer {
                         at: flame_at + vec2(0.0, -6.0),
                         radii: &[160.0, 104.0, 56.0],
                         warm: 1,
+                        from: Some((x, y)),
                     });
                 }
                 self.shadows.push((c + vec2(6.0, 3.0), 12.0, 5.0));
@@ -984,6 +1269,7 @@ impl Renderer {
                         at: at - vec2(0.0, 52.0),
                         radii: &[60.0, 30.0],
                         warm: 2,
+                        from: Some(tile_at(e.pos)),
                     });
                 }
             }
@@ -1016,6 +1302,7 @@ impl Renderer {
                 at: at - lift - vec2(0.0, 12.0),
                 radii: &[90.0, 50.0, 24.0],
                 warm: 2,
+                from: Some(tile_at(p.pos)),
             });
         }
     }
@@ -1332,6 +1619,30 @@ impl FloorCheck for Tile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn walls_stop_the_light() {
+        let map = Map::parse(
+            MapKind::Dungeon,
+            &[
+                "#######", //
+                "#t_#__#", //
+                "#@_#__#", //
+                "#__#__#", //
+                "#######",
+            ],
+            &[],
+            &[],
+        )
+        .expect("test map");
+        let reach = Reach::new(&map, (1, 1), 6);
+        for cell in [(2, 1), (1, 2), (2, 2), (1, 3), (2, 3)] {
+            assert!(reach.lit(cell.0, cell.1), "{cell:?} should be lit");
+        }
+        for cell in [(4, 1), (5, 1), (4, 2), (5, 3), (3, 2), (0, 0)] {
+            assert!(!reach.lit(cell.0, cell.1), "{cell:?} should be dark");
+        }
+    }
 
     #[test]
     fn facings_follow_the_screen() {

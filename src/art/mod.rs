@@ -15,7 +15,7 @@ use crate::canvas::Canvas;
 pub use creatures::{BatArt, BossArt, SlimeArt};
 pub use humans::{HeroArt, Walker};
 pub use items::{ItemArt, UiArt};
-pub use world::{FLAME_Y, Ground, TileArt};
+pub use world::{BLOCK_H, FLAME_Y, Ground, TileArt};
 
 /// A frame in the atlas.
 pub type Id = u16;
